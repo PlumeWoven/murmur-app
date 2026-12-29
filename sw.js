@@ -1,4 +1,4 @@
-/* 4f0674dbbc1c */
+/* 022659f2b830 */
 // Keeps Murmur on the device, so it opens without the internet, and gives its pages the headers that let the voice use several threads.
 importScripts('files.js')
 const root = new URL('.', location).href, { all, small, big } = self.FILES, key = f => `${root}${f}?${all[f][0]}`
