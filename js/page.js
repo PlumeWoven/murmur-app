@@ -85,15 +85,21 @@ class Sheet {
 /** The page that follows the voice. */
 let live = null
 export function reader(b) { return h('div.scroll', { raw: true, key: 'reader' + b.id, mount: el => { live?.stop(); live = follow(el, b) }, paint: () => live?.look() }) }
-Object.defineProperties(reader, { picked: { get: () => live?.page.pick ?? null }, following: { get: () => live?.following ?? true } }); reader.pick = () => live?.page.choose(null); reader.follow = () => live?.again()
+Object.defineProperties(reader, { picked: { get: () => live?.page.pick ?? null }, following: { get: () => live?.following ?? true } }); reader.pick = () => live?.page.choose(null); reader.follow = () => live?.again(); reader.listen = () => live?.listen()
 function follow(el, b) {
-  const page = new Sheet(el, b, paragraphs(P.chunks), P.chunks), me = { page, following: true }; let spot = '', going = true, line = -1, lastPara = -1, idle, style = ''
-  page.moved = () => { spot = '' }; page.tap = (i, at) => { if (page.picked) return page.choose(null); me.following = true; const c = page.chunkAt(i, at); P.playFrom(c.chunk, c.char) }; page.chosen = () => { if (page.picked) me.following = false }
+  const page = new Sheet(el, b, paragraphs(P.chunks), P.chunks), me = { page, following: true }; let spot = '', going = true, line = -1, lastPara = -1, idle, style = '', along = null
+  page.moved = () => { spot = '' }; page.tap = (i, at) => { if (page.picked) return page.choose(null); if (!prefs.readAlong) return; me.following = true; const c = page.chunkAt(i, at); P.playFrom(c.chunk, c.char) }; page.chosen = () => { if (page.picked) me.following = false }
   const now = () => { const [c, ms] = P.live(), w = P.wordsOf(c), at = page.place(c); let k = -1; for (let j = 0; j < w.length && w[j + 2] <= ms; j += 4) k = j; if (k < 0 && w.length) k = 0; const a = k < 0 ? 0 : w[k], z = k < 0 ? 0 : w[k + 1], s = page.chunks[c].s.findLast(s => s[0] <= a) ?? page.chunks[c].s[0] ?? [0, 0]; return { i: at[0], a: a + at[1], z: z + at[1], s: s[0] + at[1], e: s[1] + at[1] } }
   /** Brings the spoken line a third of the way down the page. */
   const scroll = (s, smooth) => { const b = page.range(s.i, s.a, Math.max(s.a + 1, s.z)).getClientRects()[0], o = el.getBoundingClientRect(); const y = b ? b.top - o.top + b.height / 2 : page.p[s.i].getBoundingClientRect().top - o.top; const to = Math.max(0, el.scrollTop + y - el.clientHeight / 3); if (Math.abs(to - el.scrollTop) > 2) { if (smooth && !still.matches && !document.hidden && Math.abs(to - el.scrollTop) < el.clientHeight * 2) glide(el, to); else { el._glide = null; el.scrollTop = to } } return b }
+  /** A page that is only read stays where the reader left it, unless they send the voice somewhere out of sight. */
+  const calm = (s, force) => {
+    if (s.i === lastPara && !force) return; const o = el.getBoundingClientRect(), r = page.p[s.i]?.getBoundingClientRect(), far = lastPara >= 0 && Math.abs(s.i - lastPara) > 1 && !(r && r.bottom > o.top && r.top < o.bottom)
+    page.set('soft', []); page.set('spoken', []); page.band([]); page.reach(s.i); if (me.following || far) { page.fill(s.i); scroll(s, far && !force) } lastPara = s.i
+  }
   const step = force => {
-    if (!P.isOpen(b.id) || !el.isConnected) return; const s = now(), key = [s.i, s.a, s.s, prefs.highlight].join(); if (key === spot && !force) return; spot = key
+    if (!P.isOpen(b.id) || !el.isConnected) return; if (along !== prefs.readAlong) { along = prefs.readAlong; me.following = force = true; line = -1; page.text.classList.toggle('unled', !along); if (!along) setTimeout(() => { if (!along) me.following = false }, 500) }
+    const s = now(); if (!along) return calm(s, force); const key = [s.i, s.a, s.s, prefs.highlight].join(); if (key === spot && !force) return; spot = key
     if (me.following) page.fill(s.i); if (s.i !== lastPara) { page.reach(s.i) } page.set('soft', [[s.i, s.e, 1e9]]); page.set('spoken', prefs.highlight === 'Sentence' || s.z <= s.a ? [] : [[s.i, s.a, s.z]]); if (!page.p[s.i]) { lastPara = s.i; return page.band([]) }
     if (me.following && (force || s.i !== lastPara) && !page.p[s.i].contains(document.elementFromPoint(innerWidth / 2, innerHeight / 3))) scroll(s, true)
     const read = page.boxes(page.range(s.i, s.s, s.e), 3, 2), word = s.z > s.a ? page.boxes(page.range(s.i, s.a, s.z), 3, 1) : [], mode = prefs.highlight; page.band([['sentence', mode === 'Word' ? [] : read], ['word', mode === 'Sentence' ? [] : word]])
@@ -103,8 +109,8 @@ function follow(el, b) {
   const loop = () => { if (!going) return; step(); P.playing && !document.hidden ? requestAnimationFrame(loop) : setTimeout(loop, 100) }
   const byHand = () => { el._glide = null; if (me.following) { me.following = false; draw() } }
   // Any scroll by hand hands control to the reader until they ask for it back. What they look at is narrated, so that tapping it starts at once.
-  el.addEventListener('touchmove', () => { if (!page.picked) byHand() }, { passive: true }); el.addEventListener('wheel', byHand, { passive: true }); el.addEventListener('scroll', () => { clearTimeout(idle); if (!me.following) idle = setTimeout(() => { const o = el.getBoundingClientRect(), seen = []; page.p.forEach((p, i) => { const r = p.getBoundingClientRect(); if (r.bottom > o.top && r.top < o.bottom) page.paras[i].bases.forEach((_, k) => seen.push(page.paras[i].first + k)) }); P.lookAhead(seen) }, 300) }, { passive: true })
-  me.again = () => { me.following = true; step(true); draw() }; me.stop = () => { going = false }; me.look = () => { page.marks(); const s = [prefs.textSize, prefs.typeface, prefs.spacing, prefs.highlight, el.clientWidth].join(); if (s !== style) { const first = !style; style = s; requestAnimationFrame(() => { step(true); if (first) setTimeout(() => step(true), 120) }) } if (!el.isConnected) me.stop() }
+  el.addEventListener('touchmove', () => { if (!page.picked) byHand() }, { passive: true }); el.addEventListener('wheel', byHand, { passive: true }); el.addEventListener('scroll', () => { clearTimeout(idle); if (!me.following && prefs.readAlong) idle = setTimeout(() => { const o = el.getBoundingClientRect(), seen = []; page.p.forEach((p, i) => { const r = p.getBoundingClientRect(); if (r.bottom > o.top && r.top < o.bottom) page.paras[i].bases.forEach((_, k) => seen.push(page.paras[i].first + k)) }); P.lookAhead(seen) }, 300) }, { passive: true })
+  me.again = () => { me.following = true; step(true); draw() }; me.listen = () => { const k = page.pick; if (!k) return; page.choose(null); me.following = prefs.readAlong; P.playFrom(k.chunk, k.start, true) }; me.stop = () => { going = false }; me.look = () => { page.marks(); const s = [prefs.textSize, prefs.typeface, prefs.spacing, prefs.highlight, prefs.readAlong, el.clientWidth].join(); if (s !== style) { const first = !style; style = s; requestAnimationFrame(() => { step(true); if (first) setTimeout(() => step(true), 120) }) } if (!el.isConnected) me.stop() }
   document.fonts.ready.then(() => step(true)); loop(); return me
 }
 

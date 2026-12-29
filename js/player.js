@@ -63,9 +63,9 @@ export const player = {
   skip(ms) { if (this.book) { publish(); this.seek(...this.locate(this.position + ms)) } },
   nextChapter() { const c = this.chapter, n = this.book?.chapters[c.idx + 1]; if (n) this.jump(n.first) },
   previousChapter() { const c = this.chapter; if (c) this.jump(this.book.chapters[this.position - this.start(c) > 3000 || !c.idx ? c.idx : c.idx - 1].first) },
-  /** Plays from the first word of the sentence at [char]. The passage is narrated first if it hasn't been yet. */
-  async playFrom(to, char) {
-    const c = this.chunks[to]; if (!c) return; this.jumped(this.starts[to] + this.length(to) * char / c.t.length); const from = c.s.findLast(s => s[0] <= char)?.[0] ?? 0
+  /** Plays from the first word of the sentence at [char], or from the very word there if [exact]. The passage is narrated first if it hasn't been yet. */
+  async playFrom(to, char, exact = false) {
+    const c = this.chunks[to]; if (!c) return; this.jumped(this.starts[to] + this.length(to) * char / c.t.length); const from = exact ? char : c.s.findLast(s => s[0] <= char)?.[0] ?? 0
     const go = () => { const w = this.wordsOf(to); let ms = 0; for (let k = 0; k < w.length; k += 4) if (w[k + 1] > from) { ms = w[k + 2]; break } this.seek(to, from ? ms : 0); this.play() }
     if (!from || !this.own || this.words.has(to)) return go()
     // The sound has to start with the tap, even while the passage is still being narrated.
@@ -93,7 +93,8 @@ const lull = () => { if (!quiet || el.paused) start(silence, 0, true).catch(() =
 function hush() { starting++; if (speech) { speech = null; speechSynthesis.cancel() } switching = true; el.pause(); switching = false }
 function place() {
   if (speech) return [P.chunk, P.offset]; if (!piece || quiet || switching || el.seeking || piece.book !== P.book?.id) return null
-  const t = el.currentTime * 1000; let lo = 0, hi = piece.at.length - 2; while (lo < hi) { const m = lo + hi + 1 >> 1; if (piece.at[m] <= t) lo = m; else hi = m - 1 } return [piece.first + lo, clamp(t - piece.at[lo], 0, piece.at[lo + 1] - piece.at[lo])]
+  // Set to the start of a passage, the sound's clock can tell a hair less, which would be the end of the one before.
+  const t = el.currentTime * 1000 + 3; let lo = 0, hi = piece.at.length - 2; while (lo < hi) { const m = lo + hi + 1 >> 1; if (piece.at[m] <= t) lo = m; else hi = m - 1 } return [piece.first + lo, clamp(t - piece.at[lo], 0, piece.at[lo + 1] - piece.at[lo])]
 }
 function publish() { const p = P.playing && !P.preparing && place(); if (!p) return; const was = P.chunk;[P.chunk, P.offset] = p; if (was !== P.chunk) P.lookAhead() }
 /** As much as is narrated from [i] on, up to ten minutes. */
