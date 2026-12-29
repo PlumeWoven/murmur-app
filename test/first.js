@@ -1,5 +1,5 @@
 //step welcome
-await until(() => window.murmur?.app, 'start'); await see('Put Murmur on your Home Screen');
+await until(() => window.murmur?.app, 'start'); await see('Put Murmur on your Home Screen'); for (const l of ['Română', 'English']) { (await until(() => find(l), l)).click(); await sleep(150); const b = document.querySelector('.welcome .segments .on'); check(b.textContent === l && !/, 0\)$|transparent/.test(getComputedStyle(b).color), 'the chosen language can be read: ' + l) }
 //shot 01-welcome
 await tap('Use it in Safari instead'); await see('Add your first book');
 //shot 02-empty
